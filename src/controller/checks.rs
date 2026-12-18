@@ -26,7 +26,7 @@ struct Check {
 impl Check {
     fn new(id: u8, status: &'static str, evidence: impl Into<String>) -> Self {
         Self {
-            id: format!("POC-{id:02}"),
+            id: format!("MXC-{id:02}"),
             status,
             evidence: evidence.into(),
         }
@@ -50,7 +50,7 @@ pub fn run(worker: &Path, external: Ipv4Addr, startup_ms: Option<f64>) -> AppRes
     let path = std::env::current_dir()?.join(".artifacts").join("fixtures");
     fs::create_dir_all(&path)?;
     let fixture = tempfile::Builder::new()
-        .prefix("mxc-poc-")
+        .prefix("mxcshell-")
         .tempdir_in(path)?
         .keep();
     let fixture = paths::canonical(&fixture)?;

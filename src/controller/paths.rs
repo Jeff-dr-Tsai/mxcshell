@@ -109,11 +109,7 @@ pub fn workspace_relative(current: &Path, input: &str) -> AppResult<PathBuf> {
 
 fn validate_metadata(path: &Path, info: &fs::Metadata) -> AppResult<()> {
     if info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(format!(
-            "Reparse points are outside the PoC path scope: {}",
-            path.display()
-        )
-        .into());
+        return Err(format!("Path contains a reparse point: {}", path.display()).into());
     }
     Ok(())
 }

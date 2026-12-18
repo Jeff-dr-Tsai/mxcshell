@@ -1,17 +1,24 @@
 # MXC Shell
 
-Windows 上的隔離文件工作區。Rust Controller 建立固定的 MXC ProcessContainer 政策，Rust Worker 在原生 BaseContainer 中透過 stdin/stdout 收送一筆 JSON，直接讀寫宿主授權目錄。互動終端和單次 CLI 共用這條執行路徑。
+Windows 上的隔離文件工作區。Rust Controller 建立 MXC ProcessContainer 政策，Rust Worker 在原生 BaseContainer 中透過 stdin/stdout 收送一筆 JSON，直接讀寫宿主授權目錄。互動終端和單次 CLI 共用這條執行路徑。
 
 ## 快速開始
 
-需要支援 MXC Process Isolation（PSEC）的 Windows 11 x64。從 GitHub Releases 下載並完整解壓 Windows x64 ZIP，保留兩個執行檔在同一個目錄。請將下面的路徑換成已建立的工作區絕對路徑。
+需要支援 MXC Process Isolation（PSEC）的 Windows 11 x64。從 GitHub Releases 下載並完整解壓 Windows x64 ZIP，保留兩個執行檔在同一個目錄。在解壓縮後的目錄執行以下指令，並輸入你選的現有本機資料夾絕對路徑，例如 `D:\Projects\Docs`。
 
 ```powershell
-.\mxcshell.exe --workspace 'C:\Workspace\Docs' --access ro --probe
-.\mxcshell.exe open --workspace 'C:\Workspace\Docs' --access rw
+$workspace = Read-Host '輸入已存在的工作區絕對路徑'
+.\mxcshell.exe --workspace $workspace --access ro --probe
+.\mxcshell.exe open --workspace $workspace --access rw
 ```
 
 [Microsoft MXC Windows 版本支援](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/os-version-support.md)
+
+### ProcessContainer 政策範例
+
+MXC Shell 啟動時依 `--workspace`、`--access`、`--readonly` 和實際的 Worker 路徑建立政策。工作區可以位於任何本機磁碟上，路徑須指向已存在的資料夾。[ProcessContainer JSON 範例](policies/examples/processcontainer.json)
+
+JSON 裡的 `C:\Users\ExampleUser\...` 是示意路徑。若手動交給 MXC 工具使用，請將工作區、參考資料夾和 Worker 換成實際的絕對路徑。`process.cwd` 指向工作區，`process.commandLine` 指向同一個列於 `readonlyPaths` 的 Worker。
 
 ## 建置
 
@@ -26,10 +33,10 @@ pwsh -NoProfile -File .\scripts\build.ps1
 
 ## 互動工作區
 
-以已存在的本機絕對目錄開啟工作區。提示符顯示目前位置及 `[RW]` 或 `[RO]`。
+沿用快速開始設定的 `$workspace` 開啟工作區。提示符顯示目前位置及 `[RW]` 或 `[RO]`。
 
 ```powershell
-.\dist\mxcshell.exe open --workspace 'C:\Workspace\Docs' --access rw
+.\dist\mxcshell.exe open --workspace $workspace --access rw
 ```
 
 ```text
@@ -53,12 +60,13 @@ Docs:/ [RW]> exit
 `--workspace` 使用已存在的本機絕對目錄。可指定多個 `--readonly` 參考目錄。`read-reference` 的索引從 1 起算，順序與 `--readonly` 相同。
 
 ```powershell
-.\dist\mxcshell.exe --workspace 'C:\Workspace\Docs' --access ro --probe
-.\dist\mxcshell.exe --workspace 'C:\Workspace\Docs' --access ro list
-.\dist\mxcshell.exe --workspace 'C:\Workspace\Docs' --access ro read 'sample.md'
-.\dist\mxcshell.exe --workspace 'C:\Workspace\Docs' --access rw write 'result.md' '# MXC artifact'
-.\dist\mxcshell.exe --workspace 'C:\Workspace\Docs' --access rw `
-  --readonly 'C:\Workspace\Reference' read-reference 1 'reference.md'
+.\dist\mxcshell.exe --workspace $workspace --access ro --probe
+.\dist\mxcshell.exe --workspace $workspace --access ro list
+.\dist\mxcshell.exe --workspace $workspace --access ro read 'sample.md'
+.\dist\mxcshell.exe --workspace $workspace --access rw write 'result.md' '# MXC artifact'
+
+$reference = Read-Host '輸入已存在的唯讀參考資料夾絕對路徑'
+.\dist\mxcshell.exe --workspace $workspace --access rw --readonly $reference read-reference 1 'reference.md'
 ```
 
 `write` 建立新檔案，單次可傳入 24,000 UTF-8 位元組。目標檔名須可用，父目錄須已存在。目錄清單至多 256 項。可寫工作區必須與可信任的部署目錄分開。CLI 接受本機絕對磁碟路徑與一般檔案元件，並拒絕 reparse point 及相互重疊的主要目錄與參考目錄。
@@ -68,8 +76,8 @@ Docs:/ [RW]> exit
 `read` 與 `read-reference` 每頁最多回傳 24,000 個 UTF-8 位元組。小檔直接回傳原本的 `result.read` 字串。大檔回傳 `result.read_page`，包含 `text`、本頁的 `offset` 和下一頁的 `next_offset`，位置會對齊 UTF-8 字元。當 `next_offset` 為 `null` 時，已讀到檔尾。
 
 ```powershell
-.\dist\mxcshell.exe --workspace 'C:\Workspace\Docs' --access ro read 'report.md'
-.\dist\mxcshell.exe --workspace 'C:\Workspace\Docs' --access ro read --offset 24000 'report.md'
+.\dist\mxcshell.exe --workspace $workspace --access ro read 'report.md'
+.\dist\mxcshell.exe --workspace $workspace --access ro read --offset 24000 'report.md'
 ```
 
 實際續讀位置以回覆的 `next_offset` 為準。互動終端同樣支援 `read --offset <位元組位置> <路徑>`，並提示下一頁位置。工作階段中若檔案內容有變動，請從第一頁重新讀取。
@@ -82,7 +90,7 @@ Docs:/ [RW]> exit
 .\dist\mxcshell.exe --self-test
 ```
 
-每次在 `.artifacts\fixtures` 內建立獨立合成資料，保存 `acceptance.json` 及隔離 Worker 的輸出。外網測試預設使用 `1.1.1.1:443` 的空 TCP 連線，亦可傳入一個自有或可用於測試的公網 IPv4 位址。外網與 loopback 均先證明宿主可連線。執行驗收時使用具原生 PSEC 存取的非管理員 Windows 帳號。
+每次在執行命令的目錄下建立 `.artifacts\fixtures\mxcshell-*`，保存合成資料、`acceptance.json` 和隔離 Worker 的輸出。外網測試預設使用 `1.1.1.1:443` 的空 TCP 連線，亦可傳入一個自有或可用於測試的公網 IPv4 位址。外網與 loopback 均先證明宿主可連線。執行驗收時使用具原生 PSEC 存取的非管理員 Windows 帳號。
 
 ## 授權
 

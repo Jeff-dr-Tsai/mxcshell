@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "containment": "processcontainer",
   "filesystem": {
-    "readwritePaths": ["C:\\mxc-poc-fixture\\workspace"],
+    "readwritePaths": ["C:\\Users\\ExampleUser\\Documents\\MXC Shell\\workspace"],
     "readonlyPaths": [
-      "C:\\mxc-poc-deploy\\artifact-worker.exe",
-      "C:\\mxc-poc-fixture\\reference"
+      "C:\\Users\\ExampleUser\\AppData\\Local\\MXC Shell\\artifact-worker.exe",
+      "C:\\Users\\ExampleUser\\Documents\\MXC Shell\\reference"
     ]
   },
   "network": {
@@ -15,8 +15,8 @@
   },
   "ui": { "disable": true, "clipboard": "none", "injection": false },
   "process": {
-    "commandLine": "\"C:\\mxc-poc-deploy\\artifact-worker.exe\"",
-    "cwd": "C:\\mxc-poc-fixture\\workspace",
+    "commandLine": "\"C:\\Users\\ExampleUser\\AppData\\Local\\MXC Shell\\artifact-worker.exe\"",
+    "cwd": "C:\\Users\\ExampleUser\\Documents\\MXC Shell\\workspace",
     "timeout": 10000
   }
 }
