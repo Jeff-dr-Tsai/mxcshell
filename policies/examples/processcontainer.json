@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/mxc/v1.2.0/schemas/stable/mxc-config.schema.1.0.0.json",
+  "version": "1.0.0",
+  "containment": "processcontainer",
+  "filesystem": {
+    "readwritePaths": ["C:\\mxc-poc-fixture\\workspace"],
+    "readonlyPaths": [
+      "C:\\mxc-poc-deploy\\artifact-worker.exe",
+      "C:\\mxc-poc-fixture\\reference"
+    ]
+  },
+  "network": {
+    "egress": { "default": "deny" },
+    "ingress": { "default": "deny", "hostLoopback": "deny" }
+  },
+  "ui": { "disable": true, "clipboard": "none", "injection": false },
+  "process": {
+    "commandLine": "\"C:\\mxc-poc-deploy\\artifact-worker.exe\"",
+    "cwd": "C:\\mxc-poc-fixture\\workspace",
+    "timeout": 10000
+  }
+}
