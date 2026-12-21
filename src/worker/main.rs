@@ -34,6 +34,7 @@ fn process_request() -> Result<ExitCode, Box<dyn std::error::Error>> {
     }
     let timer = Instant::now();
     let result = match operation {
+        Operation::Health { challenge } => Ok(Outcome::Healthy { challenge }),
         Operation::List { directory } => list(&directory),
         Operation::Read { path, offset } => read(&path, offset),
         Operation::Write { path, text } => write(&path, &text),

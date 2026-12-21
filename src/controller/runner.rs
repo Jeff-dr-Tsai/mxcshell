@@ -5,6 +5,41 @@ use mxc_sdk::v1::{self, ContainerRequest, WaitResult};
 use serde::Serialize;
 
 use crate::{AppResult, host};
+use windows_sys::Win32::Security::Cryptography::{
+    BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
+};
+
+pub fn verify_worker_health(request: ContainerRequest) -> AppResult<()> {
+    let mut challenge = [0u8; 32];
+    // SAFETY: the buffer is valid for exactly 32 bytes; the system-preferred
+    // RNG requires no algorithm handle.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            challenge.as_mut_ptr(),
+            challenge.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status < 0 {
+        return Err("Could not generate the Worker health challenge.".into());
+    }
+    let result = run(request, &Operation::Health { challenge })?;
+    if !health_ok(&result, &challenge) {
+        return Err("Isolated Worker health verification failed.".into());
+    }
+    Ok(())
+}
+
+fn health_ok(result: &Run, challenge: &[u8; 32]) -> bool {
+    result.exit_code == Some(0)
+        && !result.timed_out
+        && result.warnings.is_empty()
+        && result.reply.as_ref().is_some_and(|reply| {
+            matches!(&reply.result,
+            mxc_artifact_workspace::Outcome::Healthy { challenge: actual } if actual == challenge)
+        })
+}
 
 #[derive(Serialize)]
 pub struct Run {
@@ -101,4 +136,54 @@ fn delta(active: Option<i64>, baseline: Option<i64>) -> Option<i64> {
 
 fn millis(timer: Instant) -> f64 {
     timer.elapsed().as_secs_f64() * 1_000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mxc_artifact_workspace::Outcome;
+
+    fn sample(outcome: Option<Outcome>) -> Run {
+        Run {
+            reply: outcome.map(|result| Reply {
+                result,
+                operation_ms: 0.0,
+            }),
+            exit_code: Some(0),
+            timed_out: false,
+            stderr: String::new(),
+            warnings: vec![],
+            worker_pid: 1,
+            worker_exited: Some(true),
+            metrics: Metrics {
+                spawn_ms: 0.0,
+                wait_and_cleanup_ms: 0.0,
+                one_shot_ms: 0.0,
+                controller_before_bytes: None,
+                controller_active_bytes: None,
+                controller_after_bytes: None,
+                worker_bytes: None,
+                host_active_delta_bytes: None,
+                host_after_delta_bytes: None,
+            },
+        }
+    }
+
+    #[test]
+    fn health_requires_the_correct_reply_and_a_clean_worker_exit() {
+        let challenge = [7u8; 32];
+        let mut result = sample(Some(Outcome::Healthy { challenge }));
+        assert!(health_ok(&result, &challenge));
+        assert!(!health_ok(&result, &[8u8; 32]));
+        result.exit_code = Some(1);
+        assert!(!health_ok(&result, &challenge));
+        result.exit_code = Some(0);
+        result.timed_out = true;
+        assert!(!health_ok(&result, &challenge));
+        result.timed_out = false;
+        result.warnings.push("warning".into());
+        assert!(!health_ok(&result, &challenge));
+        assert!(!health_ok(&sample(None), &challenge));
+        assert!(!health_ok(&sample(Some(Outcome::Created)), &challenge));
+    }
 }

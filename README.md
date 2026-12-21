@@ -53,6 +53,18 @@ Docs:/ [RW]> exit
 
 每筆 `ls`、`read` 或 `write` 各啟動一次隔離 Worker。終端負責顯示、導覽和固定指令，`write` 接受單行文字。輸入 `help` 顯示指令，`exit` 結束工作區。
 
+### Worker 啟動驗證
+
+使用 `open --verify-worker` 可以在顯示提示符前，以本次工作區政策啟動 Worker 並驗證一次 IPC 往返。驗證期間只傳送並核對挑戰值。啟動、回覆或驗證失敗時，MXC Shell 會結束並回傳錯誤。
+
+```powershell
+.\dist\mxcshell.exe open --verify-worker --workspace $workspace --access ro
+```
+
+Shared Terminal 等本機啟動器可以同時傳入 `--ready-pipe` 與 `--ready-context`，在 Worker 驗證成功後接收啟動狀態。這組參數須搭配 `open --verify-worker`。更新整合版時，請將同一次建置的 `mxcshell.exe` 和 `artifact-worker.exe` 放在同一目錄。
+
+### Microsoft Edit
+
 `edit <路徑>` 在同一個互動終端開啟 Windows 內建的 Microsoft Edit，並以同一工作區政策啟動獨立 ProcessContainer。編輯器直接讀寫檔案，適合手動編輯長文件。以 `Ctrl+S` 儲存、`Ctrl+Q` 返回工作區。終端轉送會攔截編輯器的剪貼簿輸出。RO 工作區可開啟檔案，寫入由 RO 政策限制。需要具有主控台輸入與輸出的 Windows 終端，以及系統目錄內的 `edit.exe`。 [Microsoft Edit 使用說明](https://learn.microsoft.com/en-us/windows/edit/)
 
 ## 單次 CLI

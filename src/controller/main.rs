@@ -3,6 +3,7 @@ mod editor;
 mod host;
 mod paths;
 mod policy;
+mod ready;
 mod runner;
 mod terminal;
 
@@ -21,7 +22,7 @@ const USAGE: &str =
     "mxcshell --workspace <directory> --access <ro|rw> [--readonly <directory>]... [command]
 Commands: list | read [--offset <byte>] <path> | write <path> <text>
           read-reference <1-based index> [--offset <byte>] <path> | --probe
-mxcshell open --workspace <directory> --access <ro|rw> [--readonly <directory>]...
+mxcshell open [--verify-worker] [--ready-pipe <pipe> --ready-context <hex>] --workspace <directory> --access <ro|rw> [--readonly <directory>]...
 mxcshell --self-test [public IPv4 address]";
 
 fn main() -> ExitCode {
@@ -71,7 +72,14 @@ fn execute(startup_ms: Option<f64>) -> AppResult<ExitCode> {
         ["open", tail @ ..] => (true, tail),
         options => (false, options),
     };
-    let (workspace, writable, refs, command) = parse_options(options)?;
+    let (workspace, writable, refs, verify_worker, ready_channel, command) =
+        parse_options(options)?;
+    if verify_worker && !interactive {
+        return Err("--verify-worker is only available with open.".into());
+    }
+    if ready_channel.is_some() && (!interactive || !verify_worker) {
+        return Err("A readiness channel requires open --verify-worker.".into());
+    }
     let deployment = worker
         .parent()
         .ok_or("Worker executable has no deployment directory.")?;
@@ -93,6 +101,14 @@ fn execute(startup_ms: Option<f64>) -> AppResult<ExitCode> {
     if interactive {
         if !command.is_empty() {
             return Err(USAGE.into());
+        }
+        if verify_worker {
+            // Optional local preflight; the normal standalone open behavior is
+            // unchanged. Terminal output is not an external readiness channel.
+            runner::verify_worker_health(request.clone())?;
+            if let Some((pipe, context)) = ready_channel {
+                ready::report(pipe, context, &workspace, writable, &refs)?;
+            }
         }
         return terminal::run(request, &workspace, writable, &refs);
     }
@@ -163,13 +179,23 @@ fn reference<'a>(references: &'a [PathBuf], index: &str) -> AppResult<&'a Path> 
         .ok_or("Read-only reference index is out of range.")?)
 }
 
-type ParsedOptions<'a> = (PathBuf, bool, Vec<PathBuf>, &'a [&'a str]);
+type ParsedOptions<'a> = (
+    PathBuf,
+    bool,
+    Vec<PathBuf>,
+    bool,
+    Option<(&'a str, &'a str)>,
+    &'a [&'a str],
+);
 
 fn parse_options<'a>(args: &'a [&str]) -> AppResult<ParsedOptions<'a>> {
     let mut rest = args;
     let mut workspace = None;
     let mut writable = None;
     let mut refs = Vec::new();
+    let mut verify_worker = false;
+    let mut ready_pipe = None;
+    let mut ready_context = None;
     loop {
         rest = match rest {
             ["--workspace", path, tail @ ..] if workspace.is_none() => {
@@ -191,8 +217,101 @@ fn parse_options<'a>(args: &'a [&str]) -> AppResult<ParsedOptions<'a>> {
                 }
                 tail
             }
+            ["--verify-worker", tail @ ..] if !verify_worker => {
+                verify_worker = true;
+                tail
+            }
+            ["--ready-pipe", value, tail @ ..] if ready_pipe.is_none() => {
+                ready_pipe = Some(*value);
+                tail
+            }
+            ["--ready-context", value, tail @ ..] if ready_context.is_none() => {
+                ready_context = Some(*value);
+                tail
+            }
             _ => break,
         };
     }
-    Ok((workspace.ok_or(USAGE)?, writable.ok_or(USAGE)?, refs, rest))
+    let ready_channel = match (ready_pipe, ready_context) {
+        (None, None) => None,
+        (Some(pipe), Some(context)) => {
+            ready::validate(pipe, context)?;
+            Some((pipe, context))
+        }
+        _ => return Err("Both readiness pipe and context are required.".into()),
+    };
+    Ok((
+        workspace.ok_or(USAGE)?,
+        writable.ok_or(USAGE)?,
+        refs,
+        verify_worker,
+        ready_channel,
+        rest,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_preflight_is_opt_in_and_accepts_option_ordering() {
+        let workspace = tempfile::tempdir().unwrap();
+        let value = workspace.path().to_str().unwrap();
+        let plain = ["--workspace", value, "--access", "ro"];
+        let checked = ["--workspace", value, "--verify-worker", "--access", "ro"];
+        let (_, _, _, verify, _, rest) = parse_options(&plain).unwrap();
+        assert!(!verify);
+        assert!(rest.is_empty());
+        let (_, _, _, verify, _, rest) = parse_options(&checked).unwrap();
+        assert!(verify);
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn readiness_channel_requires_both_valid_fields() {
+        let workspace = tempfile::tempdir().unwrap();
+        let value = workspace.path().to_str().unwrap();
+        let pipe = format!(r"\\.\pipe\mxcshell-ready-{}", "a".repeat(32));
+        let context = "b".repeat(64);
+        let args = [
+            "--workspace",
+            value,
+            "--access",
+            "ro",
+            "--verify-worker",
+            "--ready-pipe",
+            &pipe,
+            "--ready-context",
+            &context,
+        ];
+        let (_, _, _, verify, ready, rest) = parse_options(&args).unwrap();
+        assert!(verify);
+        assert_eq!(ready, Some((pipe.as_str(), context.as_str())));
+        assert!(rest.is_empty());
+        assert!(
+            parse_options(&[
+                "--workspace",
+                value,
+                "--access",
+                "ro",
+                "--ready-pipe",
+                &pipe
+            ])
+            .is_err()
+        );
+        assert!(
+            parse_options(&[
+                "--workspace",
+                value,
+                "--access",
+                "ro",
+                "--ready-pipe",
+                &pipe,
+                "--ready-context",
+                "invalid"
+            ])
+            .is_err()
+        );
+    }
 }

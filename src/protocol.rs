@@ -8,6 +8,9 @@ pub const REQUEST_LIMIT: u64 = 160_000;
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
+    Health {
+        challenge: [u8; 32],
+    },
     List {
         directory: PathBuf,
     },
@@ -35,6 +38,9 @@ pub struct Reply {
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
+    Healthy {
+        challenge: [u8; 32],
+    },
     Listed(Vec<String>),
     Read(String),
     ReadPage {
@@ -67,5 +73,23 @@ impl Outcome {
                 message: error.to_string(),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn health_challenge_requires_exactly_32_bytes() {
+        let challenge = [42u8; 32];
+        let encoded = serde_json::to_vec(&Operation::Health { challenge }).unwrap();
+        assert!(
+            matches!(serde_json::from_slice::<Operation>(&encoded).unwrap(), Operation::Health { challenge: actual } if actual == challenge)
+        );
+        assert!(
+            serde_json::from_str::<Operation>(r#"{"operation":"health","challenge":[1,2]}"#)
+                .is_err()
+        );
     }
 }
