@@ -1,5 +1,7 @@
 # MXC Shell
 
+**繁體中文** · [English](README.en.md)
+
 Windows 上的隔離文件工作區。Rust Controller 建立 MXC ProcessContainer 政策，Rust Worker 在原生 BaseContainer 中透過 stdin/stdout 收送一筆 JSON，直接讀寫宿主授權目錄。互動終端和單次 CLI 共用這條執行路徑。
 
 ## 快速開始
